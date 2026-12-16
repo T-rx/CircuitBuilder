@@ -35,3 +35,35 @@ test("short warning", () =>
       w.includes("Power"),
     ),
   ));
+import { lib, jumper, holes } from "./engine.js";
+test("catalog contact centres stay inside packages except formed axial legs", () => {
+  for (const p of Object.values(lib))
+    for (const [, x, y] of p.pins)
+      assert.ok(Math.abs(x) <= p.w / 2 && Math.abs(y) <= p.d / 2, p.name);
+});
+test("same columns on two boards are isolated until bridged", () => {
+  const b = { id: "B2:", x: 91.44, y: 0 },
+    ps = [make("led", "A", 1.27, P), make("led", "B", b.x + 1.27, P)];
+  const groups = (w) => nets(ps, w, "Prototype", [], [b]).groups;
+  assert.equal(groups([]).length, 4);
+  assert.deepEqual(
+    groups([["@0,2", "@B2:0,2"]]).find((g) => g.includes("A.A")),
+    ["A.A", "B.A"],
+  );
+});
+test("terminal gender determines mating jumper", () => {
+  const l = { mode: "Prototype", parts: [make("mega", "U"), make("led", "L")] };
+  assert.deepEqual(
+    ["@B2:0,2", "U.D1", "L.A"].map((n) => jumper(l, n)),
+    ["Male", "Male", "Female"],
+  );
+});
+test("single digit package has ten pins and common bus", () => {
+  let p = make(Object.values(lib).find((q) => q.name === "7-segment").key, "D");
+  assert.equal(p.pins.length, 10);
+  assert.ok(
+    nets([p], []).groups.some(
+      (g) => g.includes("D.COM") && g.includes("D.COM2"),
+    ),
+  );
+});
