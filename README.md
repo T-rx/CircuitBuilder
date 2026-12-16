@@ -1,6 +1,6 @@
 # CircuitBuilder
 
-Offline electronics layout planner · desktop alpha 0.1
+Offline electronics layout planner · desktop alpha · multi-board update
 
 ## Run locally
 
@@ -43,3 +43,13 @@ Pending work includes verified manufacturer footprints, STEP import, full electr
 - main.cjs launches Electron. build.js bundles local code with esbuild.
 - engine.test.js covers breadboard topology, rail splits, assembly conversion and a supply short.
 
+
+## Multiple boards and wiring
+
+Use + Breadboard to extend the prototype. Extra boards are positioned automatically. Place here moves the selected part onto that board. Removing a board removes its slot wires and leaves parts in place. Undo restores it. Board B1 keeps the original slot addresses. Other boards use addresses such as @B2:7,2. Identical columns on different boards are isolated until wired.
+
+Search within categories or expand library sections. Duplicate (Ctrl/Cmd+D) makes an unwired copy. Use either rotation button or enter degrees in A. Physical contact with a breadboard can still connect a duplicate.
+
+In Wire mode pick two terminals or holes. Gold targets indicate default male pins, blue targets indicate sockets. The inspector and assembly guide list the required mating wire ends. Assumptions are female sockets on the Mega and breadboard, male headers or leads on other stock components. For a different header configuration use Define a part with an optional fourth column in each row, e.g. GND 0 0 female. Supported values are male, female and pad. Pads require soldering. These are model-based estimates. A gender match alone does not establish mechanical fit or accessibility.
+
+The generic 7-segment package uses ten leads with internally linked COM and COM2. Check the manufacturer drawing for your specific part. Opening older projects updates built-in display and transistor pin positions. Review the resulting connections before saving a new copy.
