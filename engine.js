@@ -129,7 +129,7 @@ export function terminals(p) {
     ];
   });
 }
-export function holes(mode) {
+export function holes(mode, board = { x: 0, y: 0, id: "" }) {
   let h = [];
   if (mode === "Direct") return h;
   for (let i = -15; i <= 15; i++)
@@ -138,26 +138,28 @@ export function holes(mode) {
         r = Math.abs(j);
       if (b && (!j || r === 6 || r === 9)) continue;
       h.push([
-        "@" + i + "," + j,
-        i * pitch,
-        j * pitch,
-        b
-          ? r < 6
-            ? "col" + i + "/" + Math.sign(j)
-            : "rail" + j + "/" + (i < 0)
-          : mode === "Stripboard"
-            ? "strip" + j
-            : "pad" + i + "/" + j,
+        "@" + board.id + i + "," + j,
+        board.x + i * pitch,
+        board.y + j * pitch,
+        board.id +
+          (b
+            ? r < 6
+              ? "col" + i + "/" + Math.sign(j)
+              : "rail" + j + "/" + (i < 0)
+            : mode === "Stripboard"
+              ? "strip" + j
+              : "pad" + i + "/" + j),
       ]);
     }
   return h;
 }
-export function nets(parts, wires, mode = "Prototype", cuts = []) {
+export function nets(parts, wires, mode = "Prototype", cuts = [], extra = []) {
   let map = new Map(),
     warn = [],
     used = new Set(),
     all = parts.flatMap(terminals),
-    H = holes(mode);
+    B = boards({ mode, boards: extra }),
+    H = B.flatMap((b) => holes(mode, b));
   function root(x) {
     if (!map.has(x)) map.set(x, x);
     while (map.get(x) !== x) x = map.get(x);
@@ -183,10 +185,14 @@ export function nets(parts, wires, mode = "Prototype", cuts = []) {
     } else if (
       H.length &&
       z === 0 &&
-      (mode !== "Prototype" || (Math.abs(x) < 41 && Math.abs(y) < 26))
+      (mode !== "Prototype" ||
+        B.some((b) => Math.abs(x - b.x) < 41 && Math.abs(y - b.y) < 26))
     )
       warn.push(id + " off grid");
   }
+  for (let p of parts)
+    if (p.name === "7-segment" && p.pins.some((t) => t[0] === "COM2"))
+      join(p.id + ".COM", p.id + ".COM2");
   for (let [a, b] of wires) {
     join(a, b);
     for (let k of [a, b])
@@ -275,4 +281,61 @@ export function suggest(parts, groups, mode, width) {
     }
   }
   return { parts: ps, wires, cuts, mode, source: JSON.stringify(groups) };
+}
+
+export function category(p) {
+  if (p.key.startsWith("custom")) return "Custom";
+  if (p.kind === "cpu") return "Microcontrollers";
+  if (/display|segment|LCD|matrix|paper|LED/i.test(p.name))
+    return "Displays & LEDs";
+  if (
+    /button|switch|wheel|joystick|encoder|keypad|remote|potentiometer|PEC11/i.test(
+      p.name,
+    )
+  )
+    return "Controls";
+  if (/motor|servo|buzzer|stepper|relay|ULN|laser/i.test(p.name))
+    return "Outputs & drivers";
+  if (/LiPo|power|USB/i.test(p.name)) return "Power & ports";
+  if (/resistor|diode|4007|2222|8050/i.test(p.name)) return "Discrete parts";
+  return "Sensors & modules";
+}
+for (let p of Object.values(lib)) {
+  let n = p.name;
+  if (p.key === "np" || p.key === "s8") p.pins.forEach((pin) => (pin[1] /= 2));
+  if (n === "7-segment")
+    p.pins = "e d COM c dp b a COM2 f g"
+      .split(" ")
+      .map((n, i) => [n, ((i % 5) - 2) * pitch, (i < 5 ? -3 : 3) * pitch]);
+  if (n === "4-digit display")
+    p.pins = p.pins.map(([n], i) => [
+      n,
+      ((i % 6) - 2.5) * pitch,
+      (i < 6 ? -3 : 3) * pitch,
+    ]);
+  if (n === "8×8 matrix")
+    p.pins = range(16).map((i) => [
+      String(i + 1),
+      ((i % 8) - 3.5) * pitch,
+      (i < 8 ? -4 : 4) * pitch,
+    ]);
+  if (n === "LCD1602" || n === "4×4 keypad")
+    p.pins.forEach((pin) => (pin[2] = -p.d / 2 + 2));
+  if (p.kind === "axial") p.span = 10.16;
+}
+export function jumper(l, n) {
+  if (l.mode !== "Prototype") return "Solder";
+  if (n.startsWith("@")) return "Male";
+  let [id, name] = n.split("."),
+    p = l.parts.find((p) => p.id === id);
+  let type =
+    p?.pins.find((t) => t[0] === name)?.[3] ||
+    (p?.key === "mega" ? "female" : "male");
+  return type === "female" ? "Male" : type === "pad" ? "Solder" : "Female";
+}
+export function boards(layout) {
+  return [
+    { x: 0, y: 0, id: "" },
+    ...(layout.mode === "Prototype" ? layout.boards || [] : []),
+  ];
 }
