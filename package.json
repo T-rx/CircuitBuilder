@@ -1,0 +1,25 @@
+{
+  "name": "circuitbench",
+  "version": "0.1.0",
+  "description": "",
+  "main": "main.cjs",
+  "scripts": {
+    "test": "node --test",
+    "start": "npm run build && electron .",
+    "build": "node build.js",
+    "package": "npm run build && electron-packager . CircuitBench --out=release --overwrite"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.4.4",
+    "electron": "^39.8.10",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.3"
+  }
+}
