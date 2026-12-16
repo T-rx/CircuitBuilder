@@ -1,4 +1,13 @@
-import { lib, make, nets, suggest, terminals } from "./engine.js";
+import {
+  category,
+  boards,
+  jumper,
+  lib,
+  make,
+  nets,
+  suggest,
+  terminals,
+} from "./engine.js";
 import { draw, face, flags, interact, restore } from "./scene.js";
 const $ = (s) => document.querySelector("#" + s),
   click = (id, f) => ($(id).onclick = f),
@@ -56,7 +65,7 @@ let db = JSON.parse(localStorage.project || "null") || clone(demo),
   };
 const current = () => db[mode],
   part = () => current().parts.find((p) => p.id === selected),
-  net = (l) => nets(l.parts, l.wires, l.mode, l.cuts),
+  net = (l) => nets(l.parts, l.wires, l.mode, l.cuts, l.boards),
   proto = () => net(db.Prototype).groups;
 function modal(title, html) {
   document.querySelector("section").innerHTML = "<h2>" + title + "</h2>" + html;
@@ -85,34 +94,99 @@ function back(from, to) {
 }
 click("undo", () => back(undo, redo));
 click("redo", () => back(redo, undo));
+let filter = "";
+$("custom").insertAdjacentHTML(
+  "beforebegin",
+  '<button id="addBoard" class="wide primary">＋ Breadboard</button><select id="category" class="wide"></select>',
+);
+$("category").onchange = (e) => {
+  filter = e.target.value;
+  library();
+};
+click("addBoard", () => {
+  if (mode !== "Prototype" || diagram)
+    return modal("Prototype only", "Switch to Prototype to add a breadboard.");
+  edit(() => {
+    let l = current();
+    l.boards ??= [];
+    let i = 2;
+    while (l.boards.some((b) => b.id === "B" + i + ":")) i++;
+    let x = 0,
+      y = 0;
+    while (boards(l).some((b) => b.x === x && b.y === y)) {
+      x += 91.44;
+      if (x > 183) {
+        x = 0;
+        y -= 63.5;
+      }
+    }
+    l.boards.push({ x, y, id: "B" + i + ":" });
+  });
+  fit();
+});
 function library() {
   Object.assign(lib, db.custom);
-  let entries = Object.entries(lib)
-    .filter(([k]) => !k.startsWith("custom") || db.custom[k])
-    .filter(([k, p]) =>
-      (p.name + " " + p.pins.flat().join(" "))
-        .toLowerCase()
-        .includes($("search").value.toLowerCase()),
-    );
-  $("list").innerHTML = entries
-    .map(
-      ([k, p]) =>
-        '<button class=item><i class="chip ' +
+  let parts = Object.values(lib).filter(
+    (p) => !p.key.startsWith("custom") || db.custom[p.key],
+  );
+  let cats = [
+    "Microcontrollers",
+    "Displays & LEDs",
+    "Controls",
+    "Discrete parts",
+    "Power & ports",
+    "Sensors & modules",
+    "Outputs & drivers",
+    "Custom",
+  ];
+  $("category").innerHTML =
+    '<option value="">All categories</option>' +
+    cats
+      .map(
+        (c) =>
+          "<option " +
+          (filter === c ? "selected" : "") +
+          ">" +
+          esc(c) +
+          "</option>",
+      )
+      .join("");
+  let list = $("list");
+  list.replaceChildren();
+  for (let c of cats) {
+    if (filter && filter !== c) continue;
+    let matches = parts
+      .filter(
+        (p) =>
+          category(p) === c &&
+          (p.name + " " + c + " " + p.pins.flat().join(" "))
+            .toLowerCase()
+            .includes($("search").value.toLowerCase()),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!matches.length) continue;
+    let section = document.createElement("details");
+    section.open = true;
+    section.innerHTML =
+      '<summary style="cursor:pointer;margin:14px 0 5px;color:#46717b;font-weight:600">' +
+      esc(c) +
+      " · " +
+      matches.length +
+      "</summary>";
+    list.append(section);
+    for (let p of matches) {
+      let el = document.createElement("button");
+      el.className = "item";
+      el.innerHTML =
+        '<i class="chip ' +
         esc(p.kind) +
         '"></i><span>' +
         esc(p.name) +
         "<small>" +
-        p.w +
-        " × " +
-        p.d +
-        " × " +
-        p.h +
-        " mm</small></span></button>",
-    )
-    .join("");
-  [...$("list").children].forEach(
-    (el, i) =>
-      (el.onclick = () => {
+        [p.w, p.d, p.h].map(Number).join(" × ") +
+        " mm</small></span>";
+      section.append(el);
+      el.onclick = () => {
         if (mode !== "Prototype" || diagram)
           return modal(
             "Edit the prototype",
@@ -120,11 +194,39 @@ function library() {
           );
         edit(() => {
           selected = "P" + db.next++;
-          current().parts.push(make(entries[i][0], selected, 0, 7.62));
+          let q = make(p.key, selected, 0, 7.62);
+          for (let [i, k] of ["x", "y"].entries()) {
+            if (
+              k === "y" &&
+              q.pins.some((t) => t[2] > 0) &&
+              q.pins.some((t) => t[2] < 0)
+            )
+              q.y = 0;
+            let v = terminals(q)[0][i + 1];
+            q[k] += Math.round(v / 2.54) * 2.54 - v;
+          }
+          current().parts.push(q);
+          wire = false;
+          start = null;
         });
-      }),
-  );
+      };
+    }
+  }
+  if (!list.children.length) list.textContent = "No matching parts";
 }
+function migrate(data) {
+  for (let l of Object.values(data))
+    if (Array.isArray(l?.parts))
+      for (let p of l.parts) {
+        if (
+          (p.kind === "screen" && !p.key.startsWith("custom")) ||
+          ["np", "s8"].includes(p.key)
+        )
+          p.pins = clone(lib[p.key].pins);
+      }
+  return data;
+}
+migrate(db);
 $("search").oninput = library;
 function tool(w) {
   wire = w;
@@ -137,7 +239,12 @@ function connect(pin) {
   if (!pin) return;
   if (start && start !== pin) {
     edit(() => {
-      current().wires.push([start, pin, $("color").value]);
+      if (
+        !current().wires.some(
+          ([a, b]) => (a === start && b === pin) || (a === pin && b === start),
+        )
+      )
+        current().wires.push([start, pin, $("color").value]);
       start = null;
     });
   } else {
@@ -146,7 +253,7 @@ function connect(pin) {
   }
 }
 function redraw() {
-  stats = draw(current(), selected, wire, db.limit);
+  stats = draw(current(), selected, wire, db.limit, start);
 }
 function fit() {
   face($("face").value);
@@ -266,7 +373,7 @@ function refresh() {
   $("redo").disabled = !redo.length;
   $("hint").textContent = wire
     ? start
-      ? start + " → choose destination"
+      ? start + " · " + jumper(l, start) + " end → choose destination"
       : "Choose a pin or hole"
     : "";
   $("info").textContent =
@@ -317,12 +424,12 @@ function refresh() {
         fields(["x", "y", "z"], p) +
         fields(names.slice(1, 4), p) +
         (p.kind === "axial" ? fields(["span"], p) : "") +
-        "<h3>Terminals</h3>" +
+        "<div class=line><button id=ccw class=wide>↶ −90°</button><button id=cw class=wide>↷ +90°</button></div><h3>Terminals</h3>" +
         p.pins
           .map(([n]) => "<button class=pin>" + esc(n) + "</button>")
           .join("") +
         (mode === "Prototype"
-          ? "<button id=remove class=wide>Remove part</button>"
+          ? "<div class=line><button class=wide id=duplicate>Duplicate</button><button id=remove class=wide>Remove</button></div>"
           : "")
       : "") +
     "<hr><button class=wide id=report>Parts & assembly guide</button><h3>Target size · mm</h3>" +
@@ -341,16 +448,84 @@ function refresh() {
           '<p><button class="del close">×</button>' +
           esc(a + " → " + b) +
           "<br><small>" +
+          jumper(l, a) +
+          " → " +
+          jumper(l, b) +
+          " · " +
           stats.lengths[i] +
           " mm</small></p>",
       )
       .join("");
+  if (mode === "Prototype" && l.boards?.length) {
+    $("right").insertAdjacentHTML(
+      "afterbegin",
+      "<h3>Breadboards · " +
+        boards(l).length +
+        "</h3>" +
+        l.boards
+          .map(
+            (b, i) =>
+              "<div class=line><span>" +
+              esc(b.id.slice(0, -1)) +
+              '</span><button id="focus' +
+              i +
+              '">Place here</button><button id="drop' +
+              i +
+              '">Remove</button></div>',
+          )
+          .join("") +
+        "<hr>",
+    );
+    l.boards.forEach((board, i) => {
+      click("focus" + i, () => {
+        if (!p)
+          return modal(
+            "Select a part",
+            "Select a part in the inspector first.",
+          );
+        edit(() => {
+          let t = terminals(p)[0],
+            u = t[1] - p.x,
+            v = t[2] - p.y;
+          p.x = board.x + Math.round(u / 2.54) * 2.54 - u;
+          p.y =
+            board.y +
+            (Math.abs(v) < 0.1 ? 5.08 : 0) +
+            Math.round(v / 2.54) * 2.54 -
+            v;
+        });
+      });
+      click("drop" + i, () => {
+        edit(() => {
+          l.boards.splice(i, 1);
+          l.wires = l.wires.filter(
+            (w) => !w.slice(0, 2).some((n) => n.startsWith("@" + board.id)),
+          );
+          start = null;
+        });
+        fit();
+      });
+    });
+  }
   $("part").onchange = (e) => {
     selected = e.target.value;
     refresh();
   };
   if (p) {
     bind(["x", "y", ...names], p);
+    click("cw", () => $("rotate").click());
+    click("ccw", () => edit(() => (p.a = (p.a + 270) % 360)));
+    if ($("duplicate"))
+      click("duplicate", () =>
+        edit(() => {
+          let copy = clone(p);
+          copy.id = selected = "P" + db.next++;
+          copy.x += Math.ceil((Math.max(p.w, p.d) + 2) / 2.54) * 2.54;
+          l.parts.push(copy);
+          wire = false;
+          start = null;
+        }),
+      );
     if ($("remove")) click("remove", remove);
     for (let b of document.querySelectorAll(".pin"))
       b.onclick = () => {
@@ -410,6 +585,10 @@ function refresh() {
               "<li>" +
               esc(a + " → " + b) +
               " · " +
+              jumper(l, a) +
+              " → " +
+              jumper(l, b) +
+              " · " +
               stats.lengths[i] +
               " mm</li>",
           )
@@ -420,6 +599,8 @@ function refresh() {
 interact(
   (id, pin, pos) => {
     if (wire) {
+      if (id) selected = id;
+      if (id && !pin) refresh();
       connect(pin);
       return !!pin;
     }
@@ -483,7 +664,7 @@ click("view", () => {
 click("help", () => {
   modal(
     "Controls",
-    "<p>Drag background to orbit, right drag to pan, scroll to zoom. Choose Wire and click two pins or holes. Inspector terminal buttons reach hidden pins. Escape cancels. Ctrl / Cmd + Z undoes. Shift adds redo.</p><p>Prototype is the source. Open an assembly tab to suggest placement. Update replaces wiring and retains existing positions. Save copies for separate revisions.</p>" +
+    "<p>Drag background to orbit, right drag to pan, scroll to zoom. Choose Wire and click two pins or holes. Gold targets take female jumper ends, blue sockets and breadboard holes take male ends. Ctrl / Cmd + D duplicates without wires. Inspector terminal buttons reach hidden pins. Escape cancels. Ctrl / Cmd + Z undoes. Shift adds redo.</p><p>Prototype is the source. Open an assembly tab to suggest placement. Update replaces wiring and retains existing positions. Save copies for separate revisions.</p>" +
       Object.keys(keys)
         .map(
           (k) =>
@@ -510,6 +691,11 @@ window.onkeydown = (e) => {
     /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
   )
     return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    $("duplicate")?.click();
+    return;
+  }
   if (e.key === "Escape") tool(false);
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z")
     $(e.shiftKey ? "redo" : "undo").click();
@@ -526,7 +712,7 @@ click("save", () => {
 });
 function reset(data) {
   remember();
-  db = data;
+  db = migrate(data);
   mode = "Prototype";
   selected = null;
   start = null;
@@ -570,7 +756,7 @@ click("custom", () => {
     "Define a part",
     '<label>Name<input id=name value="Custom module"></label>' +
       fields(["w", "d", "h", "access"], { w: 15, d: 10, h: 5, access: 5 }) +
-      '<label>Pin name, X and Y from centre in mm, one per line<textarea id=pins>VCC -2.54 0\nGND 0 0\nOUT 2.54 0</textarea></label><p>Optional model · scaled to dimensions above</p><input type=file id=model accept=".stl,.obj,.glb"><button class=primary id=create>Add to library</button><p id=err></p>',
+      '<label>Name X Y [male/female/pad] · mm from centre<textarea id=pins>VCC -2.54 0\nGND 0 0\nOUT 2.54 0</textarea></label><p>Optional model · scaled to dimensions above</p><input type=file id=model accept=".stl,.obj,.glb"><button class=primary id=create>Add to library</button><p id=err></p>',
   );
   click("create", async () => {
     try {
@@ -583,10 +769,12 @@ click("custom", () => {
             .value.trim()
             .split("\n")
             .map((r) => {
-              let [n, x, y] = r.trim().split(/\s+/);
+              let [n, x, y, type = "male"] = r.trim().split(/\s+/);
               if (!/^[\w+-]+$/.test(n) || !isFinite(x) || !isFinite(y))
                 throw Error("Check pin rows");
-              return [n, +x, +y];
+              if (!["male", "female", "pad"].includes(type))
+                throw Error("Use male, female or pad");
+              return [n, +x, +y, type];
             }),
         };
       for (let k of ["w", "d", "h", "access"]) {
@@ -608,6 +796,7 @@ click("custom", () => {
       }
       edit(() => (db.custom[key] = q));
       close();
+      filter = "Custom";
       $("search").value = q.name;
       library();
     } catch (e) {
