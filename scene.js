@@ -3,7 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { holes, terminals } from "./engine.js";
+import { holes, terminals, boards, jumper } from "./engine.js";
 const V = T.Vector3,
   host = document.querySelector("main"),
   r = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -164,6 +164,72 @@ function body(p) {
     parent.add(wrap);
     return;
   }
+  if (k === "screen" && p.key !== "ep") {
+    let n = p.name;
+    box(0, 0, h / 2, w, d, h, 0x252934);
+    if (n.includes("segment") || n.includes("digit")) {
+      let count = n.includes("digit") ? 4 : 1;
+      for (let i = 0; i < count; i++) {
+        let x = (i - (count - 1) / 2) * 12;
+        for (let y of [-6, 0, 6]) box(x, y, h + 0.09, 5.6, 1.25, 0.2, 0xf23a31);
+        for (let side of [-1, 1])
+          for (let y of [-3, 3])
+            box(x + side * 3.25, y, h + 0.09, 1.25, 4.9, 0.2, 0xf23a31);
+        cyl(x + 4.9, -6, h + 0.1, 0.69, 0.25, 0xe5372c);
+      }
+    } else if (n.includes("matrix")) {
+      for (let i = 0; i < 64; i++)
+        cyl(
+          ((i % 8) - 3.5) * 3.9,
+          (Math.floor(i / 8) - 3.5) * 3.9,
+          h + 0.1,
+          1.55,
+          0.3,
+          0xf6ded1,
+        );
+    } else if (n.includes("keypad")) {
+      for (let i = 0; i < 16; i++) {
+        let x = ((i % 4) - 1.5) * 16,
+          y = (1.5 - Math.floor(i / 4)) * 16;
+        box(x, y, h, 14, 14, 0.5, i % 4 === 3 ? 0xe0503c : 0x246796);
+        label("123A456B789C*0#D"[i], x, y, h + 0.32, 7, 7);
+      }
+    } else {
+      box(0, 0, h, w - 8, d - 10, 0.2, 0x143a95);
+      for (let i = 0; i < 32; i++)
+        box(
+          ((i % 16) - 7.5) * 4.2,
+          (i < 16 ? -1 : 1) * 5,
+          h + 0.16,
+          3.6,
+          8,
+          0.1,
+          0x204daf,
+        );
+    }
+    return;
+  }
+  if (p.name === "DHT11") {
+    box(0, 0, h / 2, w, d, h, 0x259bd9);
+    for (let i = -2; i <= 2; i++)
+      for (let j = -2; j <= 2; j++)
+        box(i * 2.6, j * 1.95, h, 1.9, 1, 0.22, 0x104667);
+    return;
+  }
+  if (p.name === "Joystick") {
+    box(0, 0, 1, w, d, 2, green);
+    box(0, 0, 8, 17, 17, 13, silver);
+    cyl(0, 0, 20, 3, 14, black);
+    cyl(0, 0, 28, 10, 8, black);
+    cyl(0, 0, 32, 8, 0.2, 0x46505b);
+    return;
+  }
+  if (p.name === "USB-C breakout") {
+    box(0, 0, 0.8, w, d, 1.6, green);
+    box(0, 3, 3.2, 10, 9, 3.2, silver);
+    box(0, 7.55, 3.2, 8, 0.15, 2, black);
+    return;
+  }
   if (k === "axial") {
     cyl(0, 0, h / 2, d / 2, w, p.key === "di" ? black : 0xd3c298).rotation.z =
       Math.PI / 2;
@@ -273,7 +339,7 @@ export const flags = {
   section: false,
   ghost: false,
 };
-export function draw(layout, selected, wire, limit) {
+export function draw(layout, selected, wire, limit, start) {
   let { parts, wires, mode, cuts = [] } = layout,
     H = holes(mode),
     b = mode === "Prototype",
@@ -296,11 +362,19 @@ export function draw(layout, selected, wire, limit) {
   let bounds = new T.Box3(),
     boxes = [],
     joints = [];
-  if (H.length) {
+  for (let board of boards(layout)) {
+    if (!H.length) break;
+    parent = new T.Group();
+    world.add(parent);
+    parent.position.set(board.x, board.y, 0);
+    let localH = holes(mode, board);
+    if (b)
+      label(board.id.slice(0, -1) || "B1", -35, -14.7, 0.15, 8, 2, "#304957");
+
     let t = b ? 8 : 1.6;
     box(0, 0, -t / 2, 83, 54, t, b ? 0xe5e7e6 : 0x94602c);
-    bounds.expandByPoint(new V(-41.5, -27, -t));
-    bounds.expandByPoint(new V(41.5, 27, 0));
+    bounds.expandByPoint(new V(board.x - 41.5, board.y - 27, -t));
+    bounds.expandByPoint(new V(board.x + 41.5, board.y + 27, 0));
     if (b) {
       box(0, 0, 0.03, 81, 2, 0.06, 0xbac5cc);
       for (let sign of [-1, 1])
@@ -324,15 +398,18 @@ export function draw(layout, selected, wire, limit) {
       for (let [x, y] of cuts) box(x - 1.27, y, -1.73, 0.6, 2, 0.2, 0x321912);
     }
     let holesMesh = new T.InstancedMesh(
-      new T.BoxGeometry(1.16, 1.16, 0.1),
+      new T.BoxGeometry(wire ? 1.85 : 1.16, wire ? 1.85 : 1.16, 0.1),
       new T.MeshBasicMaterial({ color: 0x49555b }),
       H.length,
     );
-    H.forEach(([id, x, y], i) => {
-      holesMesh.setMatrixAt(i, new T.Matrix4().makeTranslation(x, y, 0.08));
+    localH.forEach(([id, x, y], i) => {
+      holesMesh.setMatrixAt(
+        i,
+        new T.Matrix4().makeTranslation(x - board.x, y - board.y, 0.08),
+      );
       points[id] = new V(x, y, 0.2);
     });
-    holesMesh.userData.holes = H;
+    holesMesh.userData.holes = localH;
     parent.add(holesMesh);
   }
   for (let [i, p] of parts.entries()) {
@@ -377,6 +454,24 @@ export function draw(layout, selected, wire, limit) {
       box(a.x, a.y, (top - 3) / 2, 0.55, 0.55, top + 3, silver);
       let pad = cyl(a.x, a.y, top, wire ? 1.1 : 0.86, 0.5, gold);
       pad.userData.pin = n;
+      if (wire) {
+        let z = p.h + 0.65;
+        let dot = cyl(
+          a.x,
+          a.y,
+          z,
+          1,
+          0.32,
+          start === n
+            ? 0xff5522
+            : jumper(layout, n) === "Male"
+              ? 0x0086e6
+              : 0xffb832,
+        );
+        dot.userData.pin = n;
+        cyl(a.x, a.y, z + 0.2, 0.48, 0.14, 0x252934).userData.pin = n;
+      }
+
       points[n] = v.clone().setZ(v.z + top);
       if (!b) {
         let z = H.length ? -2 : -1;
@@ -411,6 +506,10 @@ export function draw(layout, selected, wire, limit) {
       )
     )
       warn.push("Solder access blocked " + n);
+  }
+  if (start && points[start]) {
+    let v = points[start];
+    cyl(v.x, v.y, v.z + 0.4, 1.23, 0.42, 0xff5522).userData.pin = start;
   }
   for (let [i, [a, c, col]] of wires.entries()) {
     let u = points[a],
@@ -468,7 +567,10 @@ export function interact(pick, drag, end, hover) {
       ),
       cam,
     );
-    let hit = ray.intersectObject(world, true).find((h) => h.object.isMesh);
+    let hits = ray.intersectObject(world, true);
+    let hit =
+      hits.find((h) => h.object.userData.pin) ||
+      hits.find((h) => h.object.isMesh && !h.object.geometry.isTubeGeometry);
     let o = hit?.object,
       pin = o?.userData.pin || o?.userData.holes?.[hit.instanceId]?.[0];
     while (o && !o.userData.part) o = o.parent;
